@@ -4,7 +4,6 @@ import { useState, useEffect } from 'react';
 import styles from './HeroCarousel.module.css';
 import { ChevronRight } from 'lucide-react';
 import Link from 'next/link';
-import Image from 'next/image';
 
 interface Slide {
   title: string;
@@ -57,21 +56,18 @@ export default function HeroCarousel({ slides, globalShowNames = true, globalSho
       onTouchEnd={handleTouchEnd}
     >
       {slides.map((slide, index) => {
-          const isUrl = slide.img.startsWith('http');
+          const isUrl = slide.img.startsWith('http') || slide.img.startsWith('data:image/');
           return (
             <div
               key={index}
               className={`${styles.slide} ${index === activeSlide ? styles.active : ''}`}
             >
               {isUrl ? (
-                <Image 
-                  src={slide.img} 
-                  alt={slide.title} 
-                  fill 
-                  style={{ objectFit: 'cover', objectPosition: 'center' }} 
-                  priority={index === 0}
-                  sizes="100vw"
-                  quality={75}
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={slide.img}
+                  alt={slide.title}
+                  style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'center' }}
                 />
               ) : (
                 <div style={{ position: 'absolute', inset: 0, background: slide.img }} />

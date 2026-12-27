@@ -3,7 +3,8 @@
 import { useState, useEffect } from 'react';
 import styles from './AnnouncementBanner.module.css';
 import { X } from 'lucide-react';
-import { databases, DB_ID, COL_SETTINGS } from '@/lib/appwrite';
+import { doc, getDoc } from 'firebase/firestore';
+import { db, COL_SITE_CONTENT } from '@/lib/firebase';
 
 interface AnnouncementConfig {
   text: string;
@@ -16,15 +17,16 @@ export default function AnnouncementBanner() {
   const [config, setConfig] = useState<AnnouncementConfig | null>(null);
 
   useEffect(() => {
-    databases.getDocument(DB_ID, COL_SETTINGS, 'announcement')
-      .then(doc => {
-        if (doc.content) {
-          const parsed: AnnouncementConfig = JSON.parse(doc.content);
-          // Only show if status is active
-          if (parsed.status === 'active' && parsed.text) {
-            setConfig(parsed);
-            setIsVisible(true);
-          }
+    if (!db) return;
+    getDoc(doc(db, COL_SITE_CONTENT, 'announcement'))
+      .then(snap => {
+        if (!snap.exists()) return;
+        const data = snap.data();
+        const parsed: AnnouncementConfig =
+          typeof data.content === 'string' ? JSON.parse(data.content) : (data as AnnouncementConfig);
+        if (parsed.status === 'active' && parsed.text) {
+          setConfig(parsed);
+          setIsVisible(true);
         }
       })
       .catch(() => {
@@ -61,4 +63,3 @@ export default function AnnouncementBanner() {
     </div>
   );
 }
-

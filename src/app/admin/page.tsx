@@ -1,7 +1,8 @@
 'use client';
 
-import { useState } from 'react';
-import { account } from '@/lib/appwrite';
+import { useState, useEffect } from 'react';
+import { onAuthStateChanged, signInWithEmailAndPassword } from 'firebase/auth';
+import { auth, isFirebaseConfigured } from '@/lib/firebase';
 import { useRouter } from 'next/navigation';
 import styles from './admin.module.css';
 
@@ -12,16 +13,32 @@ export default function AdminLogin() {
   const [loading, setLoading] = useState(false);
   const router = useRouter();
 
+  useEffect(() => {
+    if (!auth) return;
+    const unsubscribe = onAuthStateChanged(auth, user => {
+      if (user) {
+        router.replace('/admin/dashboard');
+      }
+    });
+    return () => unsubscribe();
+  }, [router]);
+
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!auth || !isFirebaseConfigured) {
+      setError('Firebase is not configured yet. Add your NEXT_PUBLIC_FIREBASE_* values to .env.local.');
+      return;
+    }
+
     setLoading(true);
     setError('');
-    
+
     try {
-      await account.createEmailPasswordSession(email, password);
+      await signInWithEmailAndPassword(auth, email, password);
       router.push('/admin/dashboard');
-    } catch (err: any) {
-      setError(err.message || 'Login failed. Invalid email or password.');
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Login failed. Invalid email or password.';
+      setError(message);
       setLoading(false);
     }
   };
@@ -31,26 +48,31 @@ export default function AdminLogin() {
       <div className={`glass ${styles.loginCard}`}>
         <h2 className="title-gradient">Admin Portal</h2>
         <p>Login to manage content</p>
-        
+
+        {!isFirebaseConfigured && (
+          <div className={styles.errorBanner}>
+            Firebase environment variables are missing. Fill in `.env.local` to enable admin login.
+          </div>
+        )}
         {error && <div className={styles.errorBanner}>{error}</div>}
-        
+
         <form onSubmit={handleLogin} className={styles.form}>
           <div className={styles.formGroup}>
             <label>Email</label>
-            <input 
-              type="email" 
+            <input
+              type="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              required 
+              required
             />
           </div>
           <div className={styles.formGroup}>
             <label>Password</label>
-            <input 
-              type="password" 
+            <input
+              type="password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              required 
+              required
             />
           </div>
           <button type="submit" className="btn btn-primary" disabled={loading}>
