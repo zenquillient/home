@@ -3,9 +3,8 @@
 import { useState, useEffect } from "react";
 import styles from "./LeadGenPopup.module.css";
 import { X } from "lucide-react";
-import { doc, getDoc } from "firebase/firestore";
-import { db, COL_SITE_CONTENT, resolveImageUrl } from "@/lib/firebase";
-import { parseSiteContent } from "@/lib/cms";
+import { resolveImageUrl } from "@/lib/firebase";
+import { fetchSiteContentDoc } from "@/lib/cms";
 
 export default function LeadGenPopup() {
   const [isVisible, setIsVisible] = useState(false);
@@ -18,19 +17,19 @@ export default function LeadGenPopup() {
 
   useEffect(() => {
     if (isDismissed) return;
+    let cancelled = false;
 
     const fetchConfig = async () => {
-      if (!db) return;
       try {
-        const snap = await getDoc(doc(db, COL_SITE_CONTENT, "popup_settings"));
-        if (snap.exists()) {
-          const parsed = parseSiteContent(snap.data() as Record<string, unknown>);
-          if (parsed) {
-            if (typeof parsed.title === "string") setTestTitle(parsed.title);
-            if (typeof parsed.content === "string") setTestContent(parsed.content);
-            if (typeof parsed.btnText === "string") setTestBtnText(parsed.btnText);
-            if (typeof parsed.link === "string") setTestLink(parsed.link);
-            if (typeof parsed.image === "string") setPopupImage(await resolveImageUrl(parsed.image));
+        const parsed = await fetchSiteContentDoc("popup_settings");
+        if (!cancelled && parsed) {
+          if (typeof parsed.title === "string") setTestTitle(parsed.title);
+          if (typeof parsed.content === "string") setTestContent(parsed.content);
+          if (typeof parsed.btnText === "string") setTestBtnText(parsed.btnText);
+          if (typeof parsed.link === "string") setTestLink(parsed.link);
+          if (typeof parsed.image === "string") {
+            const resolved = await resolveImageUrl(parsed.image);
+            if (!cancelled) setPopupImage(resolved);
           }
         }
       } catch {
@@ -43,7 +42,10 @@ export default function LeadGenPopup() {
       setIsVisible(true);
     }, 15000); // 15 seconds delay
 
-    return () => clearTimeout(timer);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
   }, [isDismissed]);
 
   const closePopup = () => {

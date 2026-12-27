@@ -7,13 +7,18 @@ import { ArrowLeft, Tag } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import { doc, getDoc, type Timestamp } from 'firebase/firestore';
 import { db, COL_BLOGS, resolveImageUrl } from '@/lib/firebase';
+import { cachedFetch, DEFAULT_CMS_TTL_MS } from '@/lib/firestoreCache';
 
-interface BlogArticle {
+interface BlogMeta {
   title: string;
   content: string;
   date: string;
-  image?: string;
+  imageRef?: string;
   tags: string;
+}
+
+interface BlogArticle extends BlogMeta {
+  image?: string;
 }
 
 function formatDate(d: Record<string, unknown>): string {
@@ -37,28 +42,55 @@ export default function BlogPost({ params }: { params: Promise<{ slug: string }>
 
   useEffect(() => {
     if (!db) return;
+    let cancelled = false;
 
-    // Slug is the Firestore document ID from the listing page
-    getDoc(doc(db, COL_BLOGS, slug))
-      .then(async snap => {
-        if (!snap.exists()) {
-          setError('Article not found.');
-          return;
-        }
+    cachedFetch<BlogMeta | null>(
+      `blog:${slug}`,
+      async () => {
+        const snap = await getDoc(doc(db!, COL_BLOGS, slug));
+        if (!snap.exists()) return null;
         const d = snap.data() as Record<string, unknown>;
-        setBlog({
+        return {
           title: (d.title as string) || '',
           content: (d.content as string) || '',
           date: formatDate(d),
-          image: d.image ? await resolveImageUrl(d.image as string) : undefined,
+          imageRef: typeof d.image === 'string' && d.image ? d.image : undefined,
           tags: (d.tags as string) || '',
-        });
+        };
+      },
+      { ttlMs: DEFAULT_CMS_TTL_MS, useSessionStorage: true }
+    )
+      .then(async meta => {
+        if (!meta) {
+          if (!cancelled) {
+            setError('Article not found.');
+            setLoading(false);
+          }
+          return;
+        }
+        // Show article content right away while resolving the hero image by ID
+        if (!cancelled) {
+          setBlog(meta);
+          setLoading(false);
+        }
+        if (meta.imageRef) {
+          const resolved = await resolveImageUrl(meta.imageRef);
+          if (!cancelled && resolved) {
+            setBlog({ ...meta, image: resolved });
+          }
+        }
       })
       .catch(err => {
         console.error('Failed to load blog', err);
-        setError('Article not found or could not be loaded.');
-      })
-      .finally(() => setLoading(false));
+        if (!cancelled) {
+          setError('Article not found or could not be loaded.');
+          setLoading(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
   }, [slug]);
 
   if (loading) {

@@ -8,7 +8,7 @@ export default async function ServicePage({ params }: { params: Promise<{ slug: 
 
   const [pageData, verticals, globalSettings] = await Promise.all([
     getPageData(slug),
-    getVerticalNames(),
+    getVerticalNames({ includeImages: false }),
     getGlobalSettings(),
   ]);
 

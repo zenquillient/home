@@ -4,8 +4,10 @@ import { FaFacebook, FaTwitter, FaInstagram, FaLinkedin, FaYoutube, FaGlobe, FaG
 import { getNavigationLinks, getSocialLinks } from '@/lib/cms';
 
 export default async function Footer() {
-  const navData = await getNavigationLinks();
-  const socials = await getSocialLinks();
+  const [navData, socials] = await Promise.all([
+    getNavigationLinks(),
+    getSocialLinks(),
+  ]);
 
   return (
     <footer className={styles.footer}>

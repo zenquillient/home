@@ -7,6 +7,7 @@ import {
   isFirestoreImageRef,
   resolveImageUrl,
 } from './firebase';
+import { cachedFetch, DEFAULT_CMS_TTL_MS } from './firestoreCache';
 import { VERTICALS } from './config';
 
 export interface NavVertical {
@@ -65,80 +66,99 @@ export function parseSiteContent(raw: Record<string, unknown> | undefined): Reco
   return raw;
 }
 
-async function fetchSiteContentDoc(docId: string): Promise<Record<string, unknown> | null> {
+export async function fetchSiteContentDoc(docId: string): Promise<Record<string, unknown> | null> {
   if (!db) return null;
-  const snap = await getDoc(doc(db, COL_SITE_CONTENT, docId));
-  if (!snap.exists()) return null;
-  return parseSiteContent(snap.data() as Record<string, unknown>);
+  return cachedFetch(
+    `site_content:${docId}`,
+    async () => {
+      const snap = await getDoc(doc(db!, COL_SITE_CONTENT, docId));
+      if (!snap.exists()) return null;
+      return parseSiteContent(snap.data() as Record<string, unknown>);
+    },
+    { ttlMs: DEFAULT_CMS_TTL_MS, useSessionStorage: true }
+  );
 }
 
-export const getVerticalNames = async (): Promise<NavVertical[]> => {
-  const results: NavVertical[] = [];
-  for (const v of VERTICALS) {
-    try {
-      const parsed = await fetchSiteContentDoc(v.id);
-      if (parsed) {
-        const images = Array.isArray(parsed.images) ? (parsed.images as { img?: string }[]) : [];
-        const resolvedImg = await resolveImageUrl(images[0]?.img || '');
-        results.push({
-          id: v.id,
-          name: (parsed.title as string) || v.name,
-          subtitle: (parsed.subtitle as string) || '',
-          href: v.href,
-          img: resolvedImg,
-          buttonText: (parsed.buttonText as string) || '',
-          buttonLink: (parsed.buttonLink as string) || '',
-        });
-        continue;
+export const getVerticalNames = async (
+  options: { includeImages?: boolean } = {}
+): Promise<NavVertical[]> => {
+  const includeImages = options.includeImages ?? true;
+  return Promise.all(
+    VERTICALS.map(async v => {
+      try {
+        const parsed = await fetchSiteContentDoc(v.id);
+        if (parsed) {
+          const images = Array.isArray(parsed.images) ? (parsed.images as { img?: string }[]) : [];
+          const resolvedImg = includeImages ? await resolveImageUrl(images[0]?.img || '') : '';
+          return {
+            id: v.id,
+            name: (parsed.title as string) || v.name,
+            subtitle: (parsed.subtitle as string) || '',
+            href: v.href,
+            img: resolvedImg,
+            buttonText: (parsed.buttonText as string) || '',
+            buttonLink: (parsed.buttonLink as string) || '',
+          };
+        }
+      } catch {
+        /* not saved yet, use default */
       }
-    } catch {
-      /* not saved yet, use default */
-    }
-    results.push({ id: v.id, name: v.name, href: v.href, img: '' });
-  }
-  return results;
+      return { id: v.id, name: v.name, href: v.href, img: '' };
+    })
+  );
 };
 
 export const getAllReviews = async (): Promise<Review[]> => {
-  const all: Review[] = [];
-  for (const v of VERTICALS) {
-    try {
-      const parsed = await fetchSiteContentDoc(v.id);
-      if (parsed && Array.isArray(parsed.reviews)) {
-        const verticalName = (parsed.title as string) || v.name;
-        const resolved = await Promise.all(
-          (parsed.reviews as { text?: string; author?: string; img?: string }[])
-            .filter(r => r.text && r.author)
-            .map(async r => ({
-              text: r.text as string,
-              author: r.author as string,
-              source: verticalName,
-              img: r.img ? await resolveImageUrl(r.img) : undefined,
-            }))
-        );
-        all.push(...resolved);
+  const groups = await Promise.all(
+    VERTICALS.map(async v => {
+      try {
+        const parsed = await fetchSiteContentDoc(v.id);
+        if (parsed && Array.isArray(parsed.reviews)) {
+          const verticalName = (parsed.title as string) || v.name;
+          return Promise.all(
+            (parsed.reviews as { text?: string; author?: string; img?: string }[])
+              .filter(r => r.text && r.author)
+              .map(async r => ({
+                text: r.text as string,
+                author: r.author as string,
+                source: verticalName,
+                img: r.img ? await resolveImageUrl(r.img) : undefined,
+              }))
+          );
+        }
+      } catch {
+        /* vertical not saved yet */
       }
-    } catch {
-      /* vertical not saved yet */
-    }
-  }
-  return all;
+      return [] as Review[];
+    })
+  );
+  return groups.flat();
 };
 
 export const getDynamicPage = async (slug: string): Promise<DynamicPage | null> => {
   if (!db) return null;
   try {
-    const q = query(collection(db, COL_PAGES), where('slug', '==', slug));
-    const snap = await getDocs(q);
-    if (!snap.empty) {
-      const data = snap.docs[0].data();
-      return {
-        slug: data.slug || slug,
-        title: data.title || '',
-        content: data.content || '',
-        image: data.image ? await resolveImageUrl(data.image) : undefined,
-      };
-    }
+    const rawPage = await cachedFetch<DynamicPage | null>(
+      `page:${slug}`,
+      async () => {
+        const q = query(collection(db!, COL_PAGES), where('slug', '==', slug));
+        const snap = await getDocs(q);
+        if (snap.empty) return null;
+        const data = snap.docs[0].data();
+        return {
+          slug: data.slug || slug,
+          title: data.title || '',
+          content: data.content || '',
+          image: data.image || undefined,
+        };
+      },
+      { ttlMs: DEFAULT_CMS_TTL_MS, useSessionStorage: true }
+    );
+    if (!rawPage) return null;
+    return {
+      ...rawPage,
+      image: rawPage.image ? await resolveImageUrl(rawPage.image) : undefined,
+    };
   } catch (error) {
     console.warn('Dynamic page fetch error:', error);
   }
@@ -159,38 +179,40 @@ export const getPageData = async (slug: string): Promise<PageContent> => {
       const rawImages = Array.isArray(parsed.images)
         ? (parsed.images as { title?: string; subtitle?: string; img?: string; href?: string; buttonText?: string; buttonLink?: string }[])
         : [];
-      const images = await Promise.all(
-        rawImages.map(async imgObj => {
-          const rawImg = imgObj.img || '';
-          const shouldResolve =
-            rawImg.startsWith('http') ||
-            rawImg.startsWith('data:image/') ||
-            isFirestoreImageRef(rawImg);
-          const resolvedImg = shouldResolve ? await resolveImageUrl(rawImg) : rawImg;
-          return {
-            title: (parsed.title as string) || imgObj.title || '',
-            subtitle:
-              verticalIndex !== -1 && imgObj.subtitle === undefined
-                ? fallbackSubtitles[verticalIndex]
-                : imgObj.subtitle || '',
-            img: resolvedImg,
-            href: imgObj.href,
-            buttonText: (parsed.buttonText as string) || imgObj.buttonText,
-            buttonLink: (parsed.buttonLink as string) || imgObj.buttonLink,
-          };
-        })
-      );
-
       const rawReviews = Array.isArray(parsed.reviews)
         ? (parsed.reviews as { text: string; author: string; img?: string }[])
         : [];
 
-      const reviews = await Promise.all(
-        rawReviews.map(async r => ({
-          ...r,
-          img: r.img ? await resolveImageUrl(r.img) : undefined,
-        }))
-      );
+      const [images, reviews, logoUrl] = await Promise.all([
+        Promise.all(
+          rawImages.map(async imgObj => {
+            const rawImg = imgObj.img || '';
+            const shouldResolve =
+              rawImg.startsWith('http') ||
+              rawImg.startsWith('data:image/') ||
+              isFirestoreImageRef(rawImg);
+            const resolvedImg = shouldResolve ? await resolveImageUrl(rawImg) : rawImg;
+            return {
+              title: (parsed.title as string) || imgObj.title || '',
+              subtitle:
+                verticalIndex !== -1 && imgObj.subtitle === undefined
+                  ? fallbackSubtitles[verticalIndex]
+                  : imgObj.subtitle || '',
+              img: resolvedImg,
+              href: imgObj.href,
+              buttonText: (parsed.buttonText as string) || imgObj.buttonText,
+              buttonLink: (parsed.buttonLink as string) || imgObj.buttonLink,
+            };
+          })
+        ),
+        Promise.all(
+          rawReviews.map(async r => ({
+            ...r,
+            img: r.img ? await resolveImageUrl(r.img) : undefined,
+          }))
+        ),
+        parsed.logoUrl ? resolveImageUrl(parsed.logoUrl as string) : Promise.resolve(undefined),
+      ]);
 
       return {
         title: (parsed.title as string) || '',
@@ -205,7 +227,7 @@ export const getPageData = async (slug: string): Promise<PageContent> => {
         subtitle: (parsed.subtitle as string) || '',
         buttonText: (parsed.buttonText as string) || '',
         buttonLink: (parsed.buttonLink as string) || '',
-        logoUrl: parsed.logoUrl ? await resolveImageUrl(parsed.logoUrl as string) : undefined,
+        logoUrl,
       };
     }
   } catch {
@@ -257,16 +279,21 @@ export const getNavigationLinks = async () => {
 
   if (db) {
     try {
-      const snap = await getDocs(collection(db, COL_PAGES));
-      if (!snap.empty) {
-        legalLinks = snap.docs.map(d => {
-          const p = d.data();
-          return {
-            name: p.title,
-            href: `/${p.slug}`,
-          };
-        });
-      }
+      legalLinks = await cachedFetch(
+        'pages:nav',
+        async () => {
+          const snap = await getDocs(collection(db!, COL_PAGES));
+          if (snap.empty) return [];
+          return snap.docs.map(d => {
+            const p = d.data();
+            return {
+              name: p.title,
+              href: `/${p.slug}`,
+            };
+          });
+        },
+        { ttlMs: DEFAULT_CMS_TTL_MS, useSessionStorage: true }
+      );
     } catch {
       console.warn('Navigation Fetch Error fallback invoked');
     }
@@ -281,26 +308,32 @@ export const getNavigationLinks = async () => {
 export const getSocialLinks = async () => {
   if (db) {
     try {
-      const snap = await getDocs(collection(db, COL_SOCIALS));
-      if (!snap.empty) {
-        const order = ['facebook', 'linkedin', 'twitter', 'instagram', 'youtube', 'google'];
-        const docs = snap.docs.map(d => {
-          const data = d.data();
-          return {
-            id: d.id,
-            platform: (data.platform as string) || d.id,
-            url: (data.url as string) || '',
-            abbreviation: (data.abbreviation as string) || '',
-          };
-        });
-        return docs.sort((a, b) => {
-          let ia = order.indexOf(a.id);
-          let ib = order.indexOf(b.id);
-          if (ia === -1) ia = 999;
-          if (ib === -1) ib = 999;
-          return ia - ib;
-        });
-      }
+      const socials = await cachedFetch(
+        'socials:list',
+        async () => {
+          const snap = await getDocs(collection(db!, COL_SOCIALS));
+          if (snap.empty) return [];
+          const order = ['facebook', 'linkedin', 'twitter', 'instagram', 'youtube', 'google'];
+          const docs = snap.docs.map(d => {
+            const data = d.data();
+            return {
+              id: d.id,
+              platform: (data.platform as string) || d.id,
+              url: (data.url as string) || '',
+              abbreviation: (data.abbreviation as string) || '',
+            };
+          });
+          return docs.sort((a, b) => {
+            let ia = order.indexOf(a.id);
+            let ib = order.indexOf(b.id);
+            if (ia === -1) ia = 999;
+            if (ib === -1) ib = 999;
+            return ia - ib;
+          });
+        },
+        { ttlMs: DEFAULT_CMS_TTL_MS, useSessionStorage: true }
+      );
+      if (socials.length > 0) return socials;
     } catch {
       console.warn('Socials Fetch Error fallback invoked');
     }

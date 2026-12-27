@@ -6,14 +6,19 @@ import styles from './blog.module.css';
 import { ArrowRight } from 'lucide-react';
 import { collection, getDocs, type Timestamp } from 'firebase/firestore';
 import { db, COL_BLOGS, resolveImageUrl } from '@/lib/firebase';
+import { cachedFetch, DEFAULT_CMS_TTL_MS } from '@/lib/firestoreCache';
 
-interface Blog {
+interface BlogMeta {
   id: string;
   title: string;
   content: string;
   date: string;
-  image?: string;
+  imageRef?: string;
   createdAtMs: number;
+}
+
+interface Blog extends BlogMeta {
+  image?: string;
 }
 
 function getCreatedAtMs(value: unknown): number {
@@ -36,36 +41,63 @@ export default function BlogListing() {
 
   useEffect(() => {
     if (!db) return;
+    let cancelled = false;
 
-    getDocs(collection(db, COL_BLOGS))
-      .then(async snap => {
-        const items: Blog[] = await Promise.all(
-          snap.docs.map(async docSnap => {
-            const d = docSnap.data();
-            const createdAtMs = getCreatedAtMs(d.createdAt);
-            return {
-              id: docSnap.id,
-              title: d.title || '',
-              content: d.content || '',
-              date:
-                d.date ||
-                (createdAtMs
-                  ? new Date(createdAtMs).toLocaleDateString('en-IN', {
-                      year: 'numeric',
-                      month: 'long',
-                      day: 'numeric',
-                    })
-                  : ''),
-              image: d.image ? await resolveImageUrl(d.image) : undefined,
-              createdAtMs,
-            };
-          })
-        );
+    cachedFetch<BlogMeta[]>(
+      'blogs:list',
+      async () => {
+        const snap = await getDocs(collection(db!, COL_BLOGS));
+        const items: BlogMeta[] = snap.docs.map(docSnap => {
+          const d = docSnap.data();
+          const createdAtMs = getCreatedAtMs(d.createdAt);
+          return {
+            id: docSnap.id,
+            title: d.title || '',
+            content: d.content || '',
+            date:
+              d.date ||
+              (createdAtMs
+                ? new Date(createdAtMs).toLocaleDateString('en-IN', {
+                    year: 'numeric',
+                    month: 'long',
+                    day: 'numeric',
+                  })
+                : ''),
+            imageRef: d.image || undefined,
+            createdAtMs,
+          };
+        });
         items.sort((a, b) => b.createdAtMs - a.createdAtMs);
-        setBlogs(items);
+        return items;
+      },
+      { ttlMs: DEFAULT_CMS_TTL_MS, useSessionStorage: true }
+    )
+      .then(async items => {
+        // Render blog cards immediately while resolving individual site_images docs by ID
+        if (!cancelled) {
+          setBlogs(items);
+          setLoading(false);
+        }
+        const withImages = await Promise.all(
+          items.map(async item => ({
+            ...item,
+            image: item.imageRef ? await resolveImageUrl(item.imageRef) : undefined,
+          }))
+        );
+        if (!cancelled) {
+          setBlogs(withImages);
+        }
       })
-      .catch(() => setError('Could not load blog posts. Please check Firestore rules and configuration.'))
-      .finally(() => setLoading(false));
+      .catch(() => {
+        if (!cancelled) {
+          setError('Could not load blog posts. Please check Firestore rules and configuration.');
+          setLoading(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const gradients = [

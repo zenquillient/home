@@ -40,7 +40,10 @@ export const COL_LEADS = 'leads';
 
 export const FIRESTORE_IMAGE_PREFIX = 'firestore-image://';
 
-const resolvedImageCache = new Map<string, string>();
+const IMAGE_CACHE_TTL_MS = 5 * 60_000; // 5 minutes for immutable image doc IDs
+const MAX_IMAGE_CACHE_ENTRIES = 80;
+const resolvedImageCache = new Map<string, { dataUrl: string; expiresAt: number }>();
+const pendingImageRequests = new Map<string, Promise<string>>();
 
 export function isFirestoreImageRef(url?: string): boolean {
   return Boolean(url && url.trim().startsWith(FIRESTORE_IMAGE_PREFIX));
@@ -69,7 +72,8 @@ export function normalizeImageUrl(url?: string): string {
 
 /**
  * Resolves a stored image value (https URL, data URL, or firestore-image://<id>)
- * into a renderable src string for <img>. Immutable doc IDs are cached in memory.
+ * into a renderable src string for <img>. Fetches only the needed site_images doc
+ * by ID, with in-memory TTL caching and in-flight request deduplication.
  */
 export async function resolveImageUrl(value?: string): Promise<string> {
   const normalized = normalizeImageUrl(value);
@@ -80,25 +84,44 @@ export async function resolveImageUrl(value?: string): Promise<string> {
   if (!imageId || !db) return '';
 
   const cached = resolvedImageCache.get(imageId);
-  if (cached) return cached;
-
-  try {
-    const snap = await getDoc(doc(db, COL_SITE_IMAGES, imageId));
-    if (!snap.exists()) return '';
-    const dataUrl = snap.data().dataUrl;
-    if (typeof dataUrl === 'string' && dataUrl.startsWith('data:image/')) {
-      resolvedImageCache.set(imageId, dataUrl);
-      return dataUrl;
-    }
-  } catch {
-    /* ignore broken reference */
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.dataUrl;
   }
-  return '';
+
+  const pending = pendingImageRequests.get(imageId);
+  if (pending) {
+    return pending;
+  }
+
+  const request = getDoc(doc(db, COL_SITE_IMAGES, imageId))
+    .then(snap => {
+      if (!snap.exists()) return '';
+      const dataUrl = snap.data().dataUrl;
+      if (typeof dataUrl === 'string' && dataUrl.startsWith('data:image/')) {
+        cacheResolvedImage(imageId, dataUrl);
+        return dataUrl;
+      }
+      return '';
+    })
+    .catch(() => '')
+    .finally(() => {
+      pendingImageRequests.delete(imageId);
+    });
+
+  pendingImageRequests.set(imageId, request);
+  return request;
 }
 
 export function cacheResolvedImage(imageId: string, dataUrl: string): void {
   if (imageId && dataUrl.startsWith('data:image/')) {
-    resolvedImageCache.set(imageId, dataUrl);
+    if (resolvedImageCache.size >= MAX_IMAGE_CACHE_ENTRIES && !resolvedImageCache.has(imageId)) {
+      const oldestKey = resolvedImageCache.keys().next().value;
+      if (oldestKey) resolvedImageCache.delete(oldestKey);
+    }
+    resolvedImageCache.set(imageId, {
+      dataUrl,
+      expiresAt: Date.now() + IMAGE_CACHE_TTL_MS,
+    });
   }
 }
 

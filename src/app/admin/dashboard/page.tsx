@@ -34,6 +34,7 @@ import {
   SEED_PAGES,
   SEED_SOCIALS,
 } from '@/lib/seedData';
+import { invalidateCmsCache } from '@/lib/firestoreCache';
 import FirestoreImageField from '@/components/FirestoreImageField/FirestoreImageField';
 
 // Interfaces
@@ -459,6 +460,7 @@ export default function AdminDashboard() {
         { [fieldKey]: checked },
         { merge: true }
       );
+      invalidateCmsCache('site_content:popup_settings');
       setCarouselToggleStatus(
         `Saved: ${field === 'names' ? 'Vertical names & sublines' : '"Learn More" buttons'} ${checked ? 'shown' : 'hidden'}.`
       );
@@ -495,6 +497,7 @@ export default function AdminDashboard() {
         { merge: true }
       );
       setPopupImage(cleanImage);
+      invalidateCmsCache('site_content:popup_settings');
       alert('Popup Setting configuration saved.');
     } catch (err) {
       alert(getErrorMessage(err));
@@ -527,6 +530,7 @@ export default function AdminDashboard() {
       };
 
       await setDoc(doc(db, COL_SITE_CONTENT, selectedVertical.id), payload);
+      invalidateCmsCache(`site_content:${selectedVertical.id}`);
       alert('Vertical Layout successfully saved!');
     } catch (err) {
       alert(`Error: ${getErrorMessage(err)}`);
@@ -583,6 +587,7 @@ export default function AdminDashboard() {
         });
       }
       await fetchBlogs();
+      invalidateCmsCache('blog');
       setEditingBlog(null);
     } catch (err) {
       alert('Failed to save Blog! ' + getErrorMessage(err));
@@ -608,6 +613,7 @@ export default function AdminDashboard() {
         });
       }
       setEditingPage(null);
+      invalidateCmsCache('page');
       loadPages();
       alert('Page saved successfully!');
     } catch (err) {
@@ -619,6 +625,7 @@ export default function AdminDashboard() {
     if (!db || !confirm('Are you sure you want to delete this page?')) return;
     try {
       await deleteDoc(doc(db, COL_PAGES, id));
+      invalidateCmsCache('page');
       setPages(prev => prev.filter(p => p.id !== id));
     } catch (err) {
       alert('Error: ' + getErrorMessage(err));
@@ -629,6 +636,7 @@ export default function AdminDashboard() {
     if (!db || !confirm('Delete blog?')) return;
     try {
       await deleteDoc(doc(db, COL_BLOGS, id));
+      invalidateCmsCache('blog');
       await fetchBlogs();
     } catch (err) {
       console.error('Failed to delete blog:', err);
@@ -673,6 +681,7 @@ export default function AdminDashboard() {
       await seedGroup(COL_BLOGS, SEED_BLOGS, true);
       await seedGroup(COL_PAGES, SEED_PAGES, true);
       await seedGroup(COL_SOCIALS, SEED_SOCIALS);
+      invalidateCmsCache();
 
       await Promise.all([
         fetchBlogs(),
@@ -947,6 +956,7 @@ export default function AdminDashboard() {
                       { merge: true }
                     );
                     setLogoUrl(cleanLogo);
+                    invalidateCmsCache('site_content:home');
                     alert('Homepage content saved!');
                   } catch (err) {
                     alert('Error: ' + getErrorMessage(err));
@@ -1307,6 +1317,7 @@ export default function AdminDashboard() {
                       });
                     }
                     alert('Social Links saved!');
+                    invalidateCmsCache('socials:');
                   } catch (err) {
                     alert('Error: ' + getErrorMessage(err));
                   }
@@ -1561,6 +1572,7 @@ export default function AdminDashboard() {
                       link: announcementLink,
                       status: announcementStatus,
                     });
+                    invalidateCmsCache('site_content:announcement');
                     alert('Announcement saved successfully!');
                   } catch (err) {
                     alert('Error: ' + getErrorMessage(err));

@@ -27,9 +27,11 @@ export default async function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  // Fetch live vertical names from Firebase Firestore (server-side, on every request)
-  const verticals = await getVerticalNames();
-  const siteConfig = await getSiteConfig();
+  // Fetch live vertical names (without hero images) & site logo in parallel with short-lived caching
+  const [verticals, siteConfig] = await Promise.all([
+    getVerticalNames({ includeImages: false }),
+    getSiteConfig(),
+  ]);
 
   return (
     <html lang="en">

@@ -3,8 +3,7 @@
 import { useState, useEffect } from 'react';
 import styles from './AnnouncementBanner.module.css';
 import { X } from 'lucide-react';
-import { doc, getDoc } from 'firebase/firestore';
-import { db, COL_SITE_CONTENT } from '@/lib/firebase';
+import { fetchSiteContentDoc } from '@/lib/cms';
 
 interface AnnouncementConfig {
   text: string;
@@ -17,21 +16,22 @@ export default function AnnouncementBanner() {
   const [config, setConfig] = useState<AnnouncementConfig | null>(null);
 
   useEffect(() => {
-    if (!db) return;
-    getDoc(doc(db, COL_SITE_CONTENT, 'announcement'))
-      .then(snap => {
-        if (!snap.exists()) return;
-        const data = snap.data();
-        const parsed: AnnouncementConfig =
-          typeof data.content === 'string' ? JSON.parse(data.content) : (data as AnnouncementConfig);
-        if (parsed.status === 'active' && parsed.text) {
-          setConfig(parsed);
+    let cancelled = false;
+    fetchSiteContentDoc('announcement')
+      .then(parsed => {
+        if (cancelled || !parsed) return;
+        const cfg = parsed as unknown as AnnouncementConfig;
+        if (cfg.status === 'active' && cfg.text) {
+          setConfig(cfg);
           setIsVisible(true);
         }
       })
       .catch(() => {
         // No announcement saved yet — stay hidden
       });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   if (!isVisible || !config) return null;
