@@ -2,37 +2,69 @@
 
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
-import Image from 'next/image';
 import styles from './blog.module.css';
 import { ArrowRight } from 'lucide-react';
-import { databases, DB_ID, COL_BLOGS } from '@/lib/appwrite';
-import { Query } from 'appwrite';
+import { collection, getDocs, type Timestamp } from 'firebase/firestore';
+import { db, COL_BLOGS, resolveImageUrl } from '@/lib/firebase';
 
 interface Blog {
-  $id: string;
+  id: string;
   title: string;
   content: string;
   date: string;
   image?: string;
+  createdAtMs: number;
+}
+
+function getCreatedAtMs(value: unknown): number {
+  if (!value) return 0;
+  if (typeof value === 'number') return value;
+  if (typeof value === 'string') {
+    const parsed = Date.parse(value);
+    return Number.isNaN(parsed) ? 0 : parsed;
+  }
+  if (typeof (value as Timestamp).toMillis === 'function') {
+    return (value as Timestamp).toMillis();
+  }
+  return 0;
 }
 
 export default function BlogListing() {
   const [blogs, setBlogs] = useState<Blog[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(Boolean(db));
   const [error, setError] = useState('');
 
   useEffect(() => {
-    databases.listDocuments(DB_ID, COL_BLOGS, [Query.orderDesc('')])
-      .then(res => {
-        setBlogs(res.documents.map(d => ({
-          $id: d.$id,
-          title: d.title,
-          content: d.content,
-          date: d.date || new Date(d.$createdAt).toLocaleDateString('en-IN', { year: 'numeric', month: 'long', day: 'numeric' }),
-          image: d.image
-        })));
+    if (!db) return;
+
+    getDocs(collection(db, COL_BLOGS))
+      .then(async snap => {
+        const items: Blog[] = await Promise.all(
+          snap.docs.map(async docSnap => {
+            const d = docSnap.data();
+            const createdAtMs = getCreatedAtMs(d.createdAt);
+            return {
+              id: docSnap.id,
+              title: d.title || '',
+              content: d.content || '',
+              date:
+                d.date ||
+                (createdAtMs
+                  ? new Date(createdAtMs).toLocaleDateString('en-IN', {
+                      year: 'numeric',
+                      month: 'long',
+                      day: 'numeric',
+                    })
+                  : ''),
+              image: d.image ? await resolveImageUrl(d.image) : undefined,
+              createdAtMs,
+            };
+          })
+        );
+        items.sort((a, b) => b.createdAtMs - a.createdAtMs);
+        setBlogs(items);
       })
-      .catch(() => setError('Could not load blog posts. Please check Appwrite permissions.'))
+      .catch(() => setError('Could not load blog posts. Please check Firestore rules and configuration.'))
       .finally(() => setLoading(false));
   }, []);
 
@@ -59,17 +91,28 @@ export default function BlogListing() {
       ) : (
         <div className={styles.blogGrid}>
           {blogs.map((blog, idx) => (
-            <div key={blog.$id} className={`glass ${styles.blogCard}`}>
+            <div key={blog.id} className={`glass ${styles.blogCard}`}>
               <div
                 className={styles.cardImage}
-                style={{ 
-                  background: blog.image ? `url(${blog.image}) center/cover no-repeat` : gradients[idx % gradients.length]
+                style={{
+                  background: gradients[idx % gradients.length],
+                  position: 'relative',
+                  overflow: 'hidden',
                 }}
-              />
+              >
+                {blog.image && (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={blog.image}
+                    alt={blog.title}
+                    style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                  />
+                )}
+              </div>
               <div className={styles.cardContent}>
                 <span className={styles.date}>{blog.date}</span>
                 <h3>{blog.title}</h3>
-                <Link href={`/blog/${blog.$id}`} className={styles.readMore}>
+                <Link href={`/blog/${blog.id}`} className={styles.readMore}>
                   Read Article <ArrowRight size={16} />
                 </Link>
               </div>

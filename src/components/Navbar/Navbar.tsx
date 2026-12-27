@@ -1,7 +1,6 @@
 'use client';
 
 import Link from 'next/link';
-import Image from 'next/image';
 import { Menu, X } from 'lucide-react';
 import { useState, useEffect } from 'react';
 import styles from './Navbar.module.css';
@@ -35,8 +34,9 @@ export default function Navbar({ verticals, logoUrl }: NavbarProps) {
       <div className={`container ${styles.container}`}>
         <Link href="/" className={styles.logo} style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
           {logoUrl ? (
-             <div style={{ position: 'relative', height: '40px', width: '160px' }}>
-              <Image src={logoUrl} alt="Logo" fill style={{ objectFit: 'contain', objectPosition: 'left center' }} sizes="160px" priority />
+             <div style={{ position: 'relative', height: '40px', width: '160px', display: 'flex', alignItems: 'center' }}>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={logoUrl} alt="Logo" style={{ maxHeight: '40px', maxWidth: '160px', objectFit: 'contain', objectPosition: 'left center' }} />
             </div>
           ) : (
             <div>Zen<span>quillient</span></div>

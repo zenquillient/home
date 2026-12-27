@@ -1,19 +1,11 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  // Allow Mobile Network testing on 192.168.1.45
-  allowedDevOrigins: ['192.168.1.45'],
+  // Allow Mobile Network testing on local LAN
+  allowedDevOrigins: ['192.168.1.45', '192.168.1.116'],
   images: {
-    remotePatterns: [
-      {
-        protocol: 'https',
-        hostname: 'tor.cloud.appwrite.io',
-      },
-      {
-        protocol: 'https',
-        hostname: 'images.unsplash.com',
-      }
-    ],
+    // Allows arbitrary external image URLs (Google Drive, Unsplash, CDNs, etc.) without server optimization limits
+    unoptimized: true,
   },
 };
 

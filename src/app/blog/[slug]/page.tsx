@@ -2,56 +2,87 @@
 
 import { useState, useEffect, use } from 'react';
 import Link from 'next/link';
-import Image from 'next/image';
 import styles from '../blog.module.css';
-import { ArrowLeft, MessageSquare, Tag, User } from 'lucide-react';
+import { ArrowLeft, Tag } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
-import { databases, DB_ID, COL_BLOGS } from '@/lib/appwrite';
+import { doc, getDoc, type Timestamp } from 'firebase/firestore';
+import { db, COL_BLOGS, resolveImageUrl } from '@/lib/firebase';
+
+interface BlogArticle {
+  title: string;
+  content: string;
+  date: string;
+  image?: string;
+  tags: string;
+}
+
+function formatDate(d: Record<string, unknown>): string {
+  if (typeof d.date === 'string' && d.date) return d.date;
+  const createdAt = d.createdAt as Timestamp | undefined;
+  if (createdAt && typeof createdAt.toDate === 'function') {
+    return createdAt.toDate().toLocaleDateString('en-IN', {
+      year: 'numeric',
+      month: 'long',
+      day: 'numeric',
+    });
+  }
+  return '';
+}
 
 export default function BlogPost({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = use(params);
-  const [blog, setBlog] = useState<any>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-  const [comments, setComments] = useState<any[]>([]);
-  const [newCommentName, setNewCommentName] = useState('');
-  const [newCommentText, setNewCommentText] = useState('');
-  const [submitting, setSubmitting] = useState(false);
+  const [blog, setBlog] = useState<BlogArticle | null>(null);
+  const [loading, setLoading] = useState(Boolean(db));
+  const [error, setError] = useState(db ? '' : 'Article not found or Firebase is not configured.');
 
-  
-    useEffect(() => {
-    // Slug is actually the document $id from the listing page
-    databases.getDocument(DB_ID, COL_BLOGS, slug)
-      .then(d => {
+  useEffect(() => {
+    if (!db) return;
+
+    // Slug is the Firestore document ID from the listing page
+    getDoc(doc(db, COL_BLOGS, slug))
+      .then(async snap => {
+        if (!snap.exists()) {
+          setError('Article not found.');
+          return;
+        }
+        const d = snap.data() as Record<string, unknown>;
         setBlog({
-          title: d.title,
-          content: d.content,
-          date: d.date || new Date(d.$createdAt).toLocaleDateString('en-IN', { year: 'numeric', month: 'long', day: 'numeric' }),
-          image: d.image,
-          tags: d.tags || ''
+          title: (d.title as string) || '',
+          content: (d.content as string) || '',
+          date: formatDate(d),
+          image: d.image ? await resolveImageUrl(d.image as string) : undefined,
+          tags: (d.tags as string) || '',
         });
       })
-      .catch((err) => {
-        console.error("Failed to load blog", err);
+      .catch(err => {
+        console.error('Failed to load blog', err);
         setError('Article not found or could not be loaded.');
       })
       .finally(() => setLoading(false));
   }, [slug]);
 
   if (loading) {
-    return <div className={`container ${styles.page}`}><div className={styles.loading}>Loading article...</div></div>;
+    return (
+      <div className={`container ${styles.page}`}>
+        <div className={styles.loading}>Loading article...</div>
+      </div>
+    );
   }
 
   if (error || !blog) {
-    return <div className={`container ${styles.page}`}><h1>{error || 'Article not found'}</h1></div>;
+    return (
+      <div className={`container ${styles.page}`}>
+        <h1>{error || 'Article not found'}</h1>
+      </div>
+    );
   }
-
 
   return (
     <article className={styles.articlePage}>
       <div className={styles.articleHero} style={{ position: 'relative', overflow: 'hidden', aspectRatio: '4/1', padding: 0 }}>
         {blog.image && (
-          <Image src={blog.image} alt={blog.title} fill style={{ objectFit: 'cover', zIndex: 0 }} priority sizes="100vw" />
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={blog.image} alt={blog.title} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', zIndex: 0 }} />
         )}
         <div style={{ position: 'absolute', zIndex: 2, top: '1rem', left: '1rem', right: '1rem', bottom: '1rem', pointerEvents: 'none' }}>
           <div style={{ pointerEvents: 'auto' }}>
@@ -65,23 +96,23 @@ export default function BlogPost({ params }: { params: Promise<{ slug: string }>
           </div>
         </div>
       </div>
-      
+
       <div className={`container ${styles.articleContainer}`}>
         <div className={styles.contentBody}>
           <ReactMarkdown>{blog.content}</ReactMarkdown>
         </div>
-      
+
         {/* Tags Section */}
         {blog.tags && (
           <div style={{ marginTop: '3rem', padding: '1rem', borderTop: '1px solid rgba(255,255,255,0.1)', display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
             <Tag size={16} style={{ color: '#FFFFFF', marginRight: '0.5rem', alignSelf: 'center' }} />
             {blog.tags.split(',').map((tag: string, i: number) => (
-              <span key={i} style={{ background: 'rgba(255,255,255,0.15)', color: '#FFFFFF', padding: '0.2rem 0.8rem', borderRadius: '16px', fontSize: '0.85rem' }}>#{tag.trim()}</span>
+              <span key={i} style={{ background: 'rgba(255,255,255,0.15)', color: '#FFFFFF', padding: '0.2rem 0.8rem', borderRadius: '16px', fontSize: '0.85rem' }}>
+                #{tag.trim()}
+              </span>
             ))}
           </div>
         )}
-
-        
       </div>
     </article>
   );

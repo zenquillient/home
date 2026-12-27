@@ -2,8 +2,6 @@ import { getPageData, getVerticalNames, getAllReviews, getGlobalSettings } from 
 import LeadGenPopup from '@/components/LeadGenPopup/LeadGenPopup';
 import PageLayout from '@/components/PageLayout/PageLayout';
 
-import type { Review } from '@/lib/cms';
-
 export const dynamic = 'force-dynamic';
 
 export default async function Home() {
@@ -25,8 +23,8 @@ export default async function Home() {
     pageData.images = verticals.map((v, i) => ({
       title: v.name,
       subtitle: v.subtitle !== undefined ? v.subtitle : subtitles[i],
-      // Use real uploaded image if available, otherwise use gradient
-      img: v.img && v.img.startsWith('http') ? v.img : gradients[i],
+      // Use real uploaded/external image if available, otherwise use gradient
+      img: v.img && (v.img.startsWith('http') || v.img.startsWith('data:image/')) ? v.img : gradients[i],
       href: v.href
     }));
   }
