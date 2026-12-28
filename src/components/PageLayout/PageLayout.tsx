@@ -1,5 +1,5 @@
 import styles from '@/app/page.module.css';
-import { PlayCircle, ChevronRight } from 'lucide-react';
+import { PlayCircle } from 'lucide-react';
 import HeroCarousel from '@/components/HeroCarousel/HeroCarousel';
 import ReviewsCarousel from '@/components/ReviewsCarousel/ReviewsCarousel';
 import ContactForm from '@/components/ContactForm/ContactForm';

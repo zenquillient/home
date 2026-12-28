@@ -145,6 +145,11 @@ h5 { font-size: clamp(0.875rem, 2vw, 1rem); font-weight: 600; }
   padding: clamp(3rem, 8vw, 6rem) 0;
 }
 
+/* Offset anchored scroll targets below the sticky navbar */
+#contact {
+  scroll-margin-top: 96px;
+}
+
 .title-gradient {
   color: var(--heading);
 }

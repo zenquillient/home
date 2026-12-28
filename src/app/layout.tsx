@@ -34,7 +34,7 @@ export default async function RootLayout({
   ]);
 
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning>
       <body className={`${inter.variable} ${lora.variable}`}>
         <header style={{ position: "sticky", top: 0, zIndex: 100, display: "flex", flexDirection: "column" }}>
           <AnnouncementBanner />

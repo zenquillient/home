@@ -12,7 +12,7 @@ const themes = [
   'linear-gradient(to bottom right, #FCFBF7, #F5F5F0)'  // Vertical 4 (Soft Gray/Earth tint)
 ];
 
-export default function ThemeManager({ verticals }: { verticals: any[] }) {
+export default function ThemeManager({ verticals }: { verticals: { id: string }[] }) {
   const pathname = usePathname();
 
   useEffect(() => {

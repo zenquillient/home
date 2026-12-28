@@ -14,7 +14,8 @@ export interface CacheOptions {
   useSessionStorage?: boolean;
 }
 
-export const DEFAULT_CMS_TTL_MS = 60_000; // 1 minute
+export const DEFAULT_CMS_TTL_MS = 2 * 60_000; // 2 minutes fresh
+const STALE_WHILE_REVALIDATE_MS = 10 * 60_000; // serve stale up to 10 minutes while refreshing
 const SESSION_PREFIX = 'zen_cms_cache:';
 const MAX_SESSION_ENTRY_CHARS = 65_536; // 64 KB guard — never persist large Base64 blobs
 const MAX_MEMORY_ENTRIES = 150;
@@ -74,8 +75,26 @@ export async function cachedFetch<T>(
   const now = Date.now();
 
   const memEntry = memoryCache.get(key) as CacheEntry<T> | undefined;
-  if (memEntry && memEntry.expiresAt > now) {
-    return memEntry.value;
+  if (memEntry) {
+    if (memEntry.expiresAt > now) {
+      return memEntry.value;
+    }
+    // Serve slightly stale value immediately and revalidate in the background
+    if (now - memEntry.expiresAt <= STALE_WHILE_REVALIDATE_MS && !inflightRequests.has(key)) {
+      const refresh = fetcher()
+        .then(value => {
+          const entry: CacheEntry<T> = { value, expiresAt: Date.now() + ttlMs };
+          writeToMemory(key, entry);
+          if (useSession) writeToSession(key, entry);
+          return value;
+        })
+        .catch(() => memEntry.value)
+        .finally(() => {
+          inflightRequests.delete(key);
+        });
+      inflightRequests.set(key, refresh);
+      return memEntry.value;
+    }
   }
 
   if (useSession) {
